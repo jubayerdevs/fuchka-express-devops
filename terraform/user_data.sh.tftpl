@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eux
+dnf install -y zabbix-agent2 || yum install -y zabbix-agent2
+sed -i 's/^Server=.*/Server=${zabbix_server_ip}/' /etc/zabbix/zabbix_agent2.conf
+sed -i 's/^ServerActive=.*/ServerActive=${zabbix_server_ip}/' /etc/zabbix/zabbix_agent2.conf
+systemctl enable --now zabbix-agent2

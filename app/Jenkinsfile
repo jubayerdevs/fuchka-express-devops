@@ -1,0 +1,52 @@
+pipeline {
+ agent any
+ options { timestamps(); disableConcurrentBuilds() }
+ triggers { githubPush() }
+ environment { DOCKERHUB_REPO = "${DOCKERHUB_REPO}" }
+ stages {
+  stage('Checkout') { steps { checkout scm } }
+  stage('Test') { steps { dir('app/backend') { sh 'dotnet build' } } }
+  stage('Docker build') {
+   steps {
+    script { env.IMAGE_TAG = sh(script:'git rev-parse --short HEAD',returnStdout:true).trim() }
+    sh 'docker build -t "$DOCKERHUB_REPO-frontend:$IMAGE_TAG" app/frontend && docker build -t "$DOCKERHUB_REPO-backend:$IMAGE_TAG" app/backend'
+   }
+  }
+  stage('Push') {
+   steps {
+    withCredentials([usernamePassword(credentialsId:'dockerhub-creds',usernameVariable:'DH_USER',passwordVariable:'DH_PASS')]) {
+     sh 'echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin && docker push "$DOCKERHUB_REPO-frontend:$IMAGE_TAG" && docker push "$DOCKERHUB_REPO-backend:$IMAGE_TAG" && docker logout'
+    }
+   }
+  }
+  stage('Deploy over SSH') {
+   steps {
+    sshagent(credentials:['shop-ssh']) {
+     withCredentials([string(credentialsId:'shop-db-password',variable:'DB_PASSWORD')]) {
+      sh '''
+       ssh -o StrictHostKeyChecking=accept-new "$SHOP_USER@$SHOP_HOST" "mkdir -p '$SHOP_DEPLOY_DIR'"
+       scp app/docker-compose.yml "$SHOP_USER@$SHOP_HOST:$SHOP_DEPLOY_DIR/docker-compose.yml"
+       ssh "$SHOP_USER@$SHOP_HOST" "cd '$SHOP_DEPLOY_DIR' && [ ! -f .env ] || cp .env .env.previous"
+       ssh "$SHOP_USER@$SHOP_HOST" "cd '$SHOP_DEPLOY_DIR' && printf 'IMAGE_TAG=%s\\nDOCKERHUB_REPO=%s\\nDB_PASSWORD=%s\\n' '$IMAGE_TAG' '$DOCKERHUB_REPO' '$DB_PASSWORD' > .env && docker compose pull && docker compose up -d"
+      '''
+     }
+    }
+   }
+  }
+  stage('Health check / rollback') {
+   steps {
+    script {
+     def ok = false
+     for (int i=0;i<12;i++) { if (sh(script:'curl -fsS "$SHOP_URL/health" >/dev/null',returnStatus:true)==0) { ok=true; break }; sleep 5 }
+     if (!ok) {
+      sshagent(credentials:['shop-ssh']) {
+       sh 'ssh "$SHOP_USER@$SHOP_HOST" "cd \'$SHOP_DEPLOY_DIR\' && test -f .env.previous && cp .env.previous .env && docker compose pull && docker compose up -d"'
+      }
+      error('Health check failed; rollback attempted.')
+     }
+    }
+   }
+  }
+ }
+ post { failure { echo 'Deployment failed. Inspect console and verify shop host before retry.' } }
+}

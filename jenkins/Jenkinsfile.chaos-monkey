@@ -1,0 +1,17 @@
+pipeline {
+ agent { label 'linux' }
+ options { timestamps() }
+ stages {
+  stage('Synthetic incident') {
+   steps {
+    script {
+     def event=['backend-health-warning','cpu-threshold-simulation','disk-threshold-simulation'][new Random().nextInt(3)]
+     writeFile file:'incident.txt',text:"FUCHKA SAFE INCIDENT SIMULATION\\nEvent: ${event}\\nMode: simulation only; no service disruption or resource exhaustion.\\nStarted: ${new Date()}\\n"
+     archiveArtifacts artifacts:'incident.txt'
+     echo "Synthetic event generated: ${event}. Practise acknowledgement and response timeline."
+    }
+   }
+  }
+  stage('Resolve drill') { steps { echo 'Resolved: simulation closed. Use real monitoring timestamps if configured; otherwise MTTD/MTTR remain not measured.' } }
+ }
+}

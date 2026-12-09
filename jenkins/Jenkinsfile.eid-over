@@ -1,0 +1,14 @@
+pipeline {
+ agent { label 'linux' }
+ parameters { string(name:'CONFIRM',defaultValue:'',description:'Destructive teardown is disabled in this starter.') }
+ stages {
+  stage('Guard') {
+   steps {
+    script {
+     if(params.CONFIRM=='destroy') error('Safety guard: no terraform destroy is enabled here. Resource teardown must be reviewed and handled by the AWS account owner.')
+     else echo 'No teardown requested.'
+    }
+   }
+  }
+ }
+}

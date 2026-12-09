@@ -1,0 +1,21 @@
+pipeline {
+ agent none
+ parameters { choice(name:'TARGET',choices:['linux','windows','both'],description:'Kitchen target') }
+ stages {
+  stage('Kitchens') {
+   steps {
+    script {
+     def linuxRun = { node('linux') { checkout scm; sh 'bash scripts/linux/kitchen.sh' } }
+     def windowsRun = { node('windows') { checkout scm; powershell '.\\scripts\\windows\\kitchen.ps1' } }
+     if (params.TARGET=='both') parallel linux:linuxRun, windows:windowsRun
+     else if (params.TARGET=='linux') linuxRun()
+     else windowsRun()
+    }
+   }
+  }
+ }
+ post {
+  failure { echo "Kitchen failure: inspect the Linux/Windows branch logs for TARGET=${params.TARGET}." }
+  success { echo "Kitchens completed for TARGET=${params.TARGET}." }
+ }
+}

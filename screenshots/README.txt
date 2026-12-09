@@ -1,0 +1,1 @@
+Add genuine S1-S10 PNG files here. Never submit fabricated screenshots as proof.\n

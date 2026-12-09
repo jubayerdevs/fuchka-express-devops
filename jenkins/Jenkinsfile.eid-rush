@@ -1,0 +1,24 @@
+pipeline {
+ agent { label 'linux' }
+ options { timestamps() }
+ stages {
+  stage('Checkout') { steps { checkout scm } }
+  stage('fmt -check') { steps { dir('terraform') { sh 'terraform fmt -check -recursive' } } }
+  stage('validate') { steps { dir('terraform') { sh 'terraform init -backend=false && terraform validate' } } }
+  stage('plan') {
+   steps {
+    withCredentials([[$class:'AmazonWebServicesCredentialsBinding',credentialsId:'aws-credentials']]) {
+     dir('terraform') { sh 'terraform init && terraform plan -out=tfplan' }
+    }
+   }
+  }
+  stage('Boss approval') { steps { input message:'Boss, approve the Eid server?',ok:'Approve' } }
+  stage('apply') {
+   steps {
+    withCredentials([[$class:'AmazonWebServicesCredentialsBinding',credentialsId:'aws-credentials']]) {
+     dir('terraform') { sh 'terraform apply -auto-approve tfplan' }
+    }
+   }
+  }
+ }
+}

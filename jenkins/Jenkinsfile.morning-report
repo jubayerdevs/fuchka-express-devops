@@ -1,0 +1,32 @@
+pipeline {
+ agent { label 'linux' }
+ triggers { cron('H 8 * * *') }
+ options { timestamps() }
+ stages {
+  stage('Collect') {
+   steps {
+    sshagent(credentials:['shop-ssh']) {
+     sh '''
+      mkdir -p reports
+      ssh "$SHOP_USER@$SHOP_HOST" 'hostname; uptime; cat /proc/loadavg; free -m; df -h; ps -eo pid,comm,%cpu,%mem --sort=-%cpu | head -n 6; docker ps; ss -tulpn' > reports/raw.txt
+     '''
+    }
+   }
+  }
+  stage('Grade and publish') {
+   steps {
+    script {
+     def raw=readFile('reports/raw.txt')
+     def match=(raw =~ /(\\d+)%/)
+     def disk=match.find()?match.group(1).toInteger():0
+     def grade=disk<60?'A':disk<75?'B':disk<85?'C':'F'
+     def html="""<html><body><h1>Fuchka Express Morning Report</h1><table border='1'><tr><th>Metric</th><th>Grade</th></tr><tr><td>Disk used ${disk}%</td><td>${grade}</td></tr><tr><td>System metrics collected</td><td>A</td></tr></table><pre>${raw.encodeAsHTML()}</pre></body></html>"""
+     writeFile file:'reports/morning-report.html',text:html
+     if(grade=='F') currentBuild.result='UNSTABLE'
+    }
+    publishHTML(target:[reportDir:'reports',reportFiles:'morning-report.html',reportName:'Morning Report',keepAll:true,alwaysLinkToLastBuild:true,allowMissing:false])
+    archiveArtifacts artifacts:'reports/**',fingerprint:true
+   }
+  }
+ }
+}
